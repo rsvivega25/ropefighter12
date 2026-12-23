@@ -682,12 +682,12 @@
     const LEVELS = [
       {
         name: 'The Pit & Anchors',
-        spawn: { x: 110, y: 380 },
+        hint: 'Hold LMB on the anchor and use A/D to swing across the spike pit!',
+        spawn: { x: 90, y: 380 },
         platforms: [
-          { x: 40, y: 440, w: 220, h: 22 },
-          { x: 370, y: 380, w: 220, h: 22 },
-          { x: 700, y: 440, w: 220, h: 22 },
-          { x: 240, y: 240, w: 160, h: 18 },
+          { x: 30, y: 440, w: 170, h: 22 },
+          { x: 390, y: 380, w: 210, h: 22 },
+          { x: 710, y: 440, w: 210, h: 22 },
           { x: 560, y: 240, w: 160, h: 18 }
         ],
         walls: [
@@ -695,16 +695,17 @@
           { x: 942, y: 0, w: 18, h: 540 }
         ],
         hazards: [
+          { x: 205, y: 455, w: 180, h: 16 },
           { x: 270, y: 516, w: 420, h: 12 }
         ],
         anchors: [
-          { x: 280, y: 120 },
-          { x: 480, y: 95 },
-          { x: 680, y: 120 }
+          { x: 290, y: 165 },
+          { x: 520, y: 105 },
+          { x: 700, y: 125 }
         ],
         enemies: [
-          { x: 480, y: 350, type: 'ground' },
-          { x: 800, y: 410, type: 'ground' },
+          { x: 495, y: 350, type: 'ground' },
+          { x: 810, y: 410, type: 'ground' },
           { x: 640, y: 170, type: 'drone' }
         ]
       },
@@ -1165,6 +1166,13 @@
         ctx.fillStyle = '#e2e8f0';
         ctx.font = 'bold 12px sans-serif';
         ctx.fillText('RESET [R]', CONFIG.WIDTH / 2, btnY + 17);
+
+        // Level hint
+        if (LEVELS[currentLevelIdx].hint) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.9)';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText(LEVELS[currentLevelIdx].hint, CONFIG.WIDTH / 2, btnY + 44);
+        }
 
         // Bottom controls hint
         ctx.textAlign = 'center';
