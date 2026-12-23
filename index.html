@@ -710,71 +710,32 @@
         ]
       },
       {
-        name: 'Sky Bridges',
-        spawn: { x: 90, y: 200 },
+        name: 'Twin Targets',
+        hint: 'Destroy both targets within 6s of each other, or the first respawns!',
+        spawn: { x: 480, y: 380 },
         platforms: [
-          { x: 30, y: 260, w: 150, h: 20 },
-          { x: 280, y: 330, w: 170, h: 20 },
-          { x: 520, y: 270, w: 170, h: 20 },
-          { x: 760, y: 340, w: 170, h: 20 },
-          { x: 400, y: 140, w: 160, h: 18 }
+          { x: 30, y: 260, w: 170, h: 20 },
+          { x: 760, y: 260, w: 170, h: 20 },
+          { x: 380, y: 430, w: 200, h: 20 },
+          { x: 240, y: 330, w: 130, h: 18 },
+          { x: 590, y: 330, w: 130, h: 18 }
         ],
         walls: [
           { x: 0, y: 0, w: 18, h: 540 },
-          { x: 942, y: 0, w: 18, h: 540 },
-          { x: 470, y: 158, w: 20, h: 120 }
-        ],
-        hazards: [
-          { x: 190, y: 516, w: 580, h: 12 }
-        ],
-        anchors: [
-          { x: 210, y: 90 },
-          { x: 480, y: 70 },
-          { x: 740, y: 95 },
-          { x: 480, y: 410 }
-        ],
-        enemies: [
-          { x: 360, y: 300, type: 'ground' },
-          { x: 600, y: 240, type: 'ground' },
-          { x: 840, y: 310, type: 'ground' },
-          { x: 300, y: 130, type: 'drone' },
-          { x: 700, y: 140, type: 'drone' }
-        ]
-      },
-      {
-        name: 'The Gauntlet',
-        spawn: { x: 480, y: 400 },
-        platforms: [
-          { x: 380, y: 450, w: 200, h: 22 },
-          { x: 60, y: 360, w: 170, h: 20 },
-          { x: 730, y: 360, w: 170, h: 20 },
-          { x: 160, y: 200, w: 160, h: 18 },
-          { x: 640, y: 200, w: 160, h: 18 }
-        ],
-        walls: [
-          { x: 0, y: 0, w: 18, h: 540 },
-          { x: 942, y: 0, w: 18, h: 540 },
-          { x: 330, y: 230, w: 18, h: 130 },
-          { x: 612, y: 230, w: 18, h: 130 }
+          { x: 942, y: 0, w: 18, h: 540 }
         ],
         hazards: [
           { x: 20, y: 516, w: 350, h: 12 },
           { x: 590, y: 516, w: 350, h: 12 }
         ],
         anchors: [
-          { x: 480, y: 100 },
-          { x: 240, y: 90 },
-          { x: 720, y: 90 },
-          { x: 130, y: 270 },
-          { x: 830, y: 270 }
+          { x: 240, y: 110 },
+          { x: 480, y: 90 },
+          { x: 720, y: 110 }
         ],
         enemies: [
-          { x: 140, y: 330, type: 'ground' },
-          { x: 810, y: 330, type: 'ground' },
-          { x: 240, y: 170, type: 'ground' },
-          { x: 720, y: 170, type: 'ground' },
-          { x: 320, y: 120, type: 'drone' },
-          { x: 640, y: 120, type: 'drone' }
+          { x: 110, y: 230, type: 'ground' },
+          { x: 850, y: 230, type: 'ground' }
         ]
       }
     ];
@@ -787,6 +748,7 @@
     let score = 0;
     let lastTimeBonus = 0;
     let levelTimer = 0;
+    let twinRespawnTimer = 0;
     let player = null;
     let enemies = [];
     let projectiles = [];
@@ -814,6 +776,7 @@
     function loadLevel(idx) {
       currentLevelIdx = idx;
       levelTimer = CONFIG.LEVEL_TIME_LIMIT;
+      twinRespawnTimer = 0;
       const lvl = LEVELS[idx];
       const prevHp = player ? Math.min(CONFIG.PLAYER_MAX_HP, player.hp + 1) : CONFIG.PLAYER_MAX_HP;
       player = new Player(lvl.spawn.x, lvl.spawn.y);
@@ -1168,8 +1131,12 @@
         ctx.font = 'bold 12px sans-serif';
         ctx.fillText('RESET [R]', CONFIG.WIDTH / 2, btnY + 17);
 
-        // Level hint
-        if (LEVELS[currentLevelIdx].hint) {
+        // Level hint & twin respawn warning
+        if (twinRespawnTimer > 0) {
+          ctx.fillStyle = '#ef4444';
+          ctx.font = 'bold 14px sans-serif';
+          ctx.fillText(`RESPAWN IN: ${(6 - twinRespawnTimer).toFixed(1)}s`, CONFIG.WIDTH / 2, btnY + 44);
+        } else if (LEVELS[currentLevelIdx].hint) {
           ctx.fillStyle = 'rgba(56, 189, 248, 0.9)';
           ctx.font = 'bold 12px sans-serif';
           ctx.fillText(LEVELS[currentLevelIdx].hint, CONFIG.WIDTH / 2, btnY + 44);
@@ -1282,6 +1249,7 @@
       if (player.hp <= 0 || levelTimer <= 0) {
         gameState = 'Lose';
       } else if (enemies.every((e) => !e.alive)) {
+        twinRespawnTimer = 0;
         lastTimeBonus = Math.ceil(levelTimer) * 10;
         score += lastTimeBonus;
         if (currentLevelIdx + 1 < LEVELS.length) {
@@ -1289,6 +1257,23 @@
         } else {
           gameState = 'Win';
         }
+      } else if (currentLevelIdx === 1 && enemies.some((e) => !e.alive)) {
+        twinRespawnTimer += dt / 60;
+        if (twinRespawnTimer >= 6) {
+          twinRespawnTimer = 0;
+          for (const e of enemies) {
+            if (!e.alive) {
+              e.alive = true;
+              e.hp = e.maxHp;
+              e.vx = e.type === 'ground' ? 1.4 : 0;
+              e.vy = 0;
+              spawnSparks(e.x, e.y, '#ef4444', 16);
+              floatingTexts.push(new FloatingText(e.x, e.y - 20, 'RESPAWNED!', '#ef4444'));
+            }
+          }
+        }
+      } else {
+        twinRespawnTimer = 0;
       }
     }
 
