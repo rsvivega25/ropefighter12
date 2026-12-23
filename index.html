@@ -95,6 +95,43 @@
     const ctx = canvas.getContext('2d');
 
     // =========================================================================
+    // 1.5 SOUND (Web Audio)
+    // =========================================================================
+    const SOUND = {
+      ctx: null,
+      muted: false,
+      ensure() {
+        if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      },
+      tone(freq, endFreq, dur = 0.1, type = 'sine', vol = 0.12) {
+        if (this.muted) return;
+        this.ensure();
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), this.ctx.currentTime + dur);
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + dur);
+      },
+      playGrapple() { this.tone(320, 640, 0.08, 'triangle', 0.1); },
+      playHit() { this.tone(180, 60, 0.12, 'square', 0.12); },
+      playDamage() { this.tone(140, 50, 0.2, 'sawtooth', 0.14); },
+      playWin() {
+        this.tone(440, 554, 0.12, 'sine', 0.1);
+        setTimeout(() => this.tone(554, 659, 0.16, 'sine', 0.1), 100);
+      }
+    };
+
+    // =========================================================================
     // 2. INPUT
     // =========================================================================
     const INPUT = {
@@ -270,6 +307,7 @@
         this.vx += kx;
         this.vy += ky;
         this.hitFlash = 10;
+        SOUND.playHit();
         if (isSwinging) {
           score += 50;
           floatingTexts.push(new FloatingText(this.x, this.y - 34, '+50 SWING!', '#38bdf8'));
@@ -384,6 +422,7 @@
         if (this.invuln > 0) return;
         this.hp = Math.max(0, this.hp - 1);
         this.invuln = 60;
+        SOUND.playDamage();
         this.vx += kx;
         this.vy += ky;
         screenShake = Math.max(screenShake, 9);
@@ -405,6 +444,7 @@
         this.rope.tipY = this.y;
         this.rope.traveled = 0;
         this.rope.targetEnemy = null;
+        SOUND.playGrapple();
       }
 
       updateRope(anchors, enemies) {
@@ -1148,6 +1188,35 @@
       }
       ctx.globalAlpha = 1;
 
+      // Aim line showing whether an anchor is in range
+      if (player.rope.state === 'idle') {
+        const dx = INPUT.mouse.x - player.x;
+        const dy = INPUT.mouse.y - player.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const dirX = dx / dist;
+        const dirY = dy / dist;
+        const lineLen = Math.min(dist, CONFIG.ROPE_MAX_RANGE);
+        let anchorInRange = false;
+        for (const a of LEVELS[currentLevelIdx].anchors) {
+          const ax = a.x - player.x;
+          const ay = a.y - player.y;
+          const proj = ax * dirX + ay * dirY;
+          if (proj > 0 && proj <= CONFIG.ROPE_MAX_RANGE) {
+            const perp = Math.abs(ax * dirY - ay * dirX);
+            if (perp <= 22) { anchorInRange = true; break; }
+          }
+        }
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = anchorInRange ? 'rgba(56, 189, 248, 0.7)' : 'rgba(148, 163, 184, 0.28)';
+        ctx.lineWidth = anchorInRange ? 2 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(player.x, player.y);
+        ctx.lineTo(player.x + dirX * lineLen, player.y + dirY * lineLen);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Aiming reticle
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
       ctx.lineWidth = 1.5;
@@ -1200,19 +1269,25 @@
         ctx.fillStyle = '#94a3b8';
         ctx.fillText(`TARGETS: ${aliveCount}`, CONFIG.WIDTH - 24, 72);
 
-        // Top-center Reset button
-        const btnX = CONFIG.WIDTH / 2 - 46;
+        // Top-center Reset & Mute buttons
+        const btnX = CONFIG.WIDTH / 2 - 96;
         const btnY = 14;
-        const btnW = 92;
-        const btnH = 26;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fillRect(btnX, btnY, btnW, btnH);
+        ctx.fillRect(btnX, btnY, 90, 26);
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
-        ctx.strokeRect(btnX, btnY, btnW, btnH);
+        ctx.strokeRect(btnX, btnY, 90, 26);
         ctx.textAlign = 'center';
         ctx.fillStyle = '#e2e8f0';
         ctx.font = 'bold 12px sans-serif';
-        ctx.fillText('RESET [R]', CONFIG.WIDTH / 2, btnY + 17);
+        ctx.fillText('RESET [R]', btnX + 45, btnY + 17);
+
+        const muteX = CONFIG.WIDTH / 2 + 6;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(muteX, btnY, 90, 26);
+        ctx.strokeStyle = SOUND.muted ? 'rgba(239, 68, 68, 0.6)' : 'rgba(34, 197, 94, 0.6)';
+        ctx.strokeRect(muteX, btnY, 90, 26);
+        ctx.fillStyle = SOUND.muted ? '#fca5a5' : '#86efac';
+        ctx.fillText(SOUND.muted ? 'MUTED [M]' : 'SOUND [M]', muteX + 45, btnY + 17);
 
         // Level hint & twin respawn warning
         if (twinRespawnTimer > 0) {
@@ -1272,23 +1347,29 @@
     let lastTime = performance.now();
 
     function update(dt) {
+      if (INPUT.consumePress('KeyM')) {
+        SOUND.muted = !SOUND.muted;
+      }
+
       if (INPUT.consumePress('KeyR') && gameState !== 'Title') {
         loadLevel(currentLevelIdx);
         gameState = 'Playing';
         return;
       }
 
-      if (gameState === 'Playing' && INPUT.mouse.down) {
-        const btnX = CONFIG.WIDTH / 2 - 46;
-        if (
-          INPUT.mouse.x >= btnX &&
-          INPUT.mouse.x <= btnX + 92 &&
-          INPUT.mouse.y >= 14 &&
-          INPUT.mouse.y <= 40
-        ) {
-          loadLevel(currentLevelIdx);
-          gameState = 'Playing';
-          return;
+      if (gameState === 'Playing' && INPUT.consumePress('MouseLeft')) {
+        const btnX = CONFIG.WIDTH / 2 - 96;
+        const muteX = CONFIG.WIDTH / 2 + 6;
+        if (INPUT.mouse.y >= 14 && INPUT.mouse.y <= 40) {
+          if (INPUT.mouse.x >= btnX && INPUT.mouse.x <= btnX + 90) {
+            loadLevel(currentLevelIdx);
+            gameState = 'Playing';
+            return;
+          }
+          if (INPUT.mouse.x >= muteX && INPUT.mouse.x <= muteX + 90) {
+            SOUND.muted = !SOUND.muted;
+            return;
+          }
         }
       }
 
@@ -1377,6 +1458,7 @@
         if (currentLevelIdx + 1 < LEVELS.length) {
           gameState = 'LevelComplete';
         } else {
+          SOUND.playWin();
           gameState = 'Win';
         }
       } else if (currentLevelIdx === 1 && enemies.some((e) => !e.alive)) {
