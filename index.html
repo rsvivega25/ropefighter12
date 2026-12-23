@@ -63,6 +63,8 @@
       ROPE_SHOOT_SPEED: 26,
       ROPE_RETRACT_SPEED: 30,
       ROPE_REEL_SPEED: 5.5,
+      ROPE_TIP_DAMAGE: 22,
+      ROPE_TIP_COOLDOWN: 16,
       ROPE_MIN_LEN: 36,
       ROPE_STIFFNESS: 0.88,
       ATTACK_MIN_SPEED: 5.5,
@@ -351,6 +353,7 @@
           dirY: 0,
           traveled: 0,
           len: 0,
+          tipCooldown: 0,
           targetEnemy: null
         };
       }
@@ -387,56 +390,63 @@
       }
 
       updateRope(anchors, enemies) {
-        if (this.rope.state === 'firing') {
-          this.rope.tipX += this.rope.dirX * CONFIG.ROPE_SHOOT_SPEED;
-          this.rope.tipY += this.rope.dirY * CONFIG.ROPE_SHOOT_SPEED;
-          this.rope.traveled += CONFIG.ROPE_SHOOT_SPEED;
+        if (this.rope.tipCooldown > 0) this.rope.tipCooldown--;
 
-          // Check marked anchor points
-          for (const a of anchors) {
-            if (Math.hypot(a.x - this.rope.tipX, a.y - this.rope.tipY) <= 22) {
-              this.rope.state = 'attached';
-              this.rope.active = true;
-              this.rope.x = a.x;
-              this.rope.y = a.y;
-              this.rope.tipX = a.x;
-              this.rope.tipY = a.y;
-              this.rope.len = Math.max(CONFIG.ROPE_MIN_LEN, Math.hypot(a.x - this.x, a.y - this.y));
-              spawnSparks(a.x, a.y, CONFIG.COLORS.anchor, 8);
-              return;
+        if (this.rope.state === 'firing' || this.rope.state === 'retracting') {
+          const prevX = this.rope.tipX;
+          const prevY = this.rope.tipY;
+
+          if (this.rope.state === 'firing') {
+            this.rope.tipX += this.rope.dirX * CONFIG.ROPE_SHOOT_SPEED;
+            this.rope.tipY += this.rope.dirY * CONFIG.ROPE_SHOOT_SPEED;
+            this.rope.traveled += CONFIG.ROPE_SHOOT_SPEED;
+
+            // Check marked anchor points
+            for (const a of anchors) {
+              if (distPointToSegment(a.x, a.y, prevX, prevY, this.rope.tipX, this.rope.tipY) <= 22) {
+                this.rope.state = 'attached';
+                this.rope.active = true;
+                this.rope.x = a.x;
+                this.rope.y = a.y;
+                this.rope.tipX = a.x;
+                this.rope.tipY = a.y;
+                this.rope.len = Math.max(CONFIG.ROPE_MIN_LEN, Math.hypot(a.x - this.x, a.y - this.y));
+                spawnSparks(a.x, a.y, CONFIG.COLORS.anchor, 8);
+                return;
+              }
+            }
+          } else {
+            const dx = this.x - this.rope.tipX;
+            const dy = this.y - this.rope.tipY;
+            const dist = Math.hypot(dx, dy);
+            if (dist <= CONFIG.ROPE_RETRACT_SPEED) {
+              this.rope.tipX = this.x;
+              this.rope.tipY = this.y;
+              this.rope.state = 'idle';
+            } else {
+              this.rope.tipX += (dx / dist) * CONFIG.ROPE_RETRACT_SPEED;
+              this.rope.tipY += (dy / dist) * CONFIG.ROPE_RETRACT_SPEED;
             }
           }
 
-          // Check enemies
-          for (const e of enemies) {
-            if (!e.alive) continue;
-            if (Math.hypot(e.x - this.rope.tipX, e.y - this.rope.tipY) <= e.r + 12) {
-              this.rope.state = 'attached';
-              this.rope.active = true;
-              this.rope.targetEnemy = e;
-              this.rope.x = e.x;
-              this.rope.y = e.y;
-              this.rope.tipX = e.x;
-              this.rope.tipY = e.y;
-              this.rope.len = Math.max(CONFIG.ROPE_MIN_LEN, Math.hypot(e.x - this.x, e.y - this.y));
-              spawnSparks(e.x, e.y, CONFIG.COLORS.anchor, 8);
-              return;
+          // Swept hit detection along the tip's whole path
+          if (this.rope.tipCooldown <= 0) {
+            for (const e of enemies) {
+              if (!e.alive) continue;
+              if (distPointToSegment(e.x, e.y, prevX, prevY, this.rope.tipX, this.rope.tipY) <= e.r + 8) {
+                const segDx = this.rope.tipX - prevX;
+                const segDy = this.rope.tipY - prevY;
+                const segLen = Math.hypot(segDx, segDy) || 1;
+                e.takeDamage(CONFIG.ROPE_TIP_DAMAGE, (segDx / segLen) * 7, (segDy / segLen) * 7 - 2);
+                this.rope.tipCooldown = CONFIG.ROPE_TIP_COOLDOWN;
+                break;
+              }
             }
           }
 
           // Miss: reached max range -> retract
-          if (this.rope.traveled >= CONFIG.ROPE_MAX_RANGE) {
+          if (this.rope.state === 'firing' && this.rope.traveled >= CONFIG.ROPE_MAX_RANGE) {
             this.rope.state = 'retracting';
-          }
-        } else if (this.rope.state === 'retracting') {
-          const dx = this.x - this.rope.tipX;
-          const dy = this.y - this.rope.tipY;
-          const dist = Math.hypot(dx, dy);
-          if (dist <= CONFIG.ROPE_RETRACT_SPEED) {
-            this.rope.state = 'idle';
-          } else {
-            this.rope.tipX += (dx / dist) * CONFIG.ROPE_RETRACT_SPEED;
-            this.rope.tipY += (dy / dist) * CONFIG.ROPE_RETRACT_SPEED;
           }
         }
       }
@@ -772,6 +782,15 @@
     let particles = [];
     let floatingTexts = [];
     let screenShake = 0;
+
+    function distPointToSegment(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
 
     function spawnSparks(x, y, color, count = 8) {
       for (let i = 0; i < count; i++) {
