@@ -70,7 +70,7 @@
       ATTACK_MIN_SPEED: 5.5,
       WHIP_COOLDOWN: 26,
       WHIP_RANGE: 115,
-      PLAYER_MAX_HP: 100,
+      PLAYER_MAX_HP: 3,
       COLORS: {
         bgTop: '#0f172a',
         bgBottom: '#1e293b',
@@ -261,10 +261,12 @@
         this.vx += kx;
         this.vy += ky;
         this.hitFlash = 10;
+        score += 10;
         floatingTexts.push(new FloatingText(this.x, this.y - 18, `-${Math.round(amount)}`, '#fbbf24'));
         spawnSparks(this.x, this.y, '#fbbf24', 10);
         if (this.hp <= 0) {
           this.alive = false;
+          score += 100;
           spawnSparks(this.x, this.y, this.type === 'ground' ? CONFIG.COLORS.enemyGround : CONFIG.COLORS.enemyDrone, 22);
           screenShake = Math.max(screenShake, 7);
         }
@@ -362,15 +364,15 @@
         return Math.hypot(this.vx, this.vy);
       }
 
-      takeDamage(amount, kx = 0, ky = -4) {
+      takeDamage(amount = 1, kx = 0, ky = -4) {
         if (this.invuln > 0) return;
-        this.hp = Math.max(0, this.hp - amount);
+        this.hp = Math.max(0, this.hp - 1);
         this.invuln = 45;
         this.vx += kx;
         this.vy += ky;
         screenShake = Math.max(screenShake, 9);
         spawnSparks(this.x, this.y, '#ef4444', 14);
-        floatingTexts.push(new FloatingText(this.x, this.y - 20, `-${amount}`, '#ef4444'));
+        floatingTexts.push(new FloatingText(this.x, this.y - 20, `-1 HP`, '#ef4444'));
       }
 
       fireGrapple() {
@@ -776,6 +778,8 @@
     // =========================================================================
     let gameState = 'Title'; // 'Title' | 'Playing' | 'LevelComplete' | 'Win' | 'Lose'
     let currentLevelIdx = 0;
+    let score = 0;
+    let levelTimer = 0;
     let player = null;
     let enemies = [];
     let projectiles = [];
@@ -802,8 +806,9 @@
 
     function loadLevel(idx) {
       currentLevelIdx = idx;
+      levelTimer = 0;
       const lvl = LEVELS[idx];
-      const prevHp = player ? Math.min(CONFIG.PLAYER_MAX_HP, player.hp + 25) : CONFIG.PLAYER_MAX_HP;
+      const prevHp = player ? Math.min(CONFIG.PLAYER_MAX_HP, player.hp + 1) : CONFIG.PLAYER_MAX_HP;
       player = new Player(lvl.spawn.x, lvl.spawn.y);
       player.hp = prevHp;
       enemies = lvl.enemies.map((e) => new Enemy(e.x, e.y, e.type));
@@ -814,6 +819,7 @@
 
     function startGame() {
       player = null;
+      score = 0;
       loadLevel(0);
       gameState = 'Playing';
     }
@@ -1102,38 +1108,50 @@
     // =========================================================================
     function renderUI() {
       if (gameState === 'Playing') {
-        // Top-left HUD
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-        ctx.fillRect(14, 14, 210, 52);
+        const aliveCount = enemies.filter((e) => e.alive).length;
+        const ropeReady = player.rope.state === 'idle' && player.rope.tipCooldown <= 0;
+
+        // Top-left HUD: Health (3) & Score & Rope Ready
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.fillRect(14, 14, 240, 68);
         ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-        ctx.strokeRect(14, 14, 210, 52);
+        ctx.strokeRect(14, 14, 240, 68);
 
         ctx.fillStyle = '#e2e8f0';
         ctx.font = 'bold 13px sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText(`HP: ${Math.ceil(player.hp)} / ${CONFIG.PLAYER_MAX_HP}`, 24, 34);
+        ctx.fillText('HEALTH:', 24, 34);
+        for (let i = 0; i < CONFIG.PLAYER_MAX_HP; i++) {
+          ctx.fillStyle = i < player.hp ? '#ef4444' : '#334155';
+          ctx.fillRect(88 + i * 24, 22, 18, 14);
+        }
 
-        // HP bar
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(24, 42, 190, 10);
-        ctx.fillStyle = player.hp > 35 ? '#22c55e' : '#ef4444';
-        ctx.fillRect(24, 42, 190 * (player.hp / CONFIG.PLAYER_MAX_HP), 10);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText(`SCORE: ${score}`, 24, 54);
 
-        // Top-right level info
-        const aliveCount = enemies.filter((e) => e.alive).length;
+        ctx.fillStyle = ropeReady ? '#22c55e' : '#f59e0b';
+        ctx.fillText(`ROPE: ${ropeReady ? 'READY' : 'ACTIVE'}`, 24, 72);
+
+        // Top-right HUD: Level, Timer, Targets Remaining
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.fillRect(CONFIG.WIDTH - 254, 14, 240, 68);
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.strokeRect(CONFIG.WIDTH - 254, 14, 240, 68);
+
         ctx.textAlign = 'right';
         ctx.fillStyle = '#e2e8f0';
-        ctx.font = 'bold 14px sans-serif';
-        ctx.fillText(`Level ${currentLevelIdx + 1}/${LEVELS.length}: ${LEVELS[currentLevelIdx].name}`, CONFIG.WIDTH - 18, 32);
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText(`LEVEL ${currentLevelIdx + 1}/${LEVELS.length}: ${LEVELS[currentLevelIdx].name}`, CONFIG.WIDTH - 24, 34);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(`TIME: ${levelTimer.toFixed(1)}s`, CONFIG.WIDTH - 24, 54);
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '12px sans-serif';
-        ctx.fillText(`Enemies Remaining: ${aliveCount}`, CONFIG.WIDTH - 18, 50);
+        ctx.fillText(`TARGETS: ${aliveCount}`, CONFIG.WIDTH - 24, 72);
 
         // Bottom controls hint
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
         ctx.font = '12px sans-serif';
-        ctx.fillText('LMB: Grapple  |  A/D: Swing/Move  |  W/S: Reel  |  Space: Jump  |  RMB / E: Whip Attack', CONFIG.WIDTH / 2, CONFIG.HEIGHT - 20);
+        ctx.fillText('LMB: Grapple  |  A/D: Swing/Move  |  W/S: Reel  |  Space: Jump  |  R: Restart', CONFIG.WIDTH / 2, CONFIG.HEIGHT - 20);
       } else {
         // Overlay
         ctx.fillStyle = 'rgba(11, 14, 20, 0.78)';
@@ -1194,6 +1212,7 @@
       }
 
       const level = LEVELS[currentLevelIdx];
+      levelTimer += dt / 60;
       player.update(level, enemies);
 
       for (const e of enemies) {
