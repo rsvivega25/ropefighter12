@@ -785,6 +785,7 @@
     let gameState = 'Title'; // 'Title' | 'Playing' | 'LevelComplete' | 'Win' | 'Lose'
     let currentLevelIdx = 0;
     let score = 0;
+    let lastTimeBonus = 0;
     let levelTimer = 0;
     let player = null;
     let enemies = [];
@@ -1199,9 +1200,9 @@
           gameState === 'Title'
             ? 'Grapple anchors & enemies to build momentum, then smash or whip them!'
             : gameState === 'LevelComplete'
-            ? `Next: ${LEVELS[currentLevelIdx + 1].name}`
+            ? `Score: ${score}  |  Time Bonus: +${lastTimeBonus}  |  Next: ${LEVELS[currentLevelIdx + 1].name}`
             : gameState === 'Win'
-            ? 'You cleared every arena with style.'
+            ? `Final Score: ${score} — You cleared every arena with style.`
             : 'The pit claimed another fighter.';
         ctx.fillText(sub, CONFIG.WIDTH / 2, 245);
 
@@ -1281,7 +1282,8 @@
       if (player.hp <= 0 || levelTimer <= 0) {
         gameState = 'Lose';
       } else if (enemies.every((e) => !e.alive)) {
-        score += Math.ceil(levelTimer) * 10;
+        lastTimeBonus = Math.ceil(levelTimer) * 10;
+        score += lastTimeBonus;
         if (currentLevelIdx + 1 < LEVELS.length) {
           gameState = 'LevelComplete';
         } else {
