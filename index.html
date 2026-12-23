@@ -60,6 +60,8 @@
       JUMP_FORCE: -10.5,
       MAX_SPEED: 16,
       ROPE_MAX_RANGE: 380,
+      ROPE_SHOOT_SPEED: 26,
+      ROPE_RETRACT_SPEED: 30,
       ROPE_REEL_SPEED: 5.5,
       ROPE_MIN_LEN: 36,
       ROPE_STIFFNESS: 0.88,
@@ -337,11 +339,17 @@
         this.whipAngle = 0;
         this.trail = [];
 
-        // Grapple state
+        // Grapple state: 'idle' | 'firing' | 'attached' | 'retracting'
         this.rope = {
+          state: 'idle',
           active: false,
           x: 0,
           y: 0,
+          tipX: 0,
+          tipY: 0,
+          dirX: 0,
+          dirY: 0,
+          traveled: 0,
           len: 0,
           targetEnemy: null
         };
@@ -362,78 +370,83 @@
         floatingTexts.push(new FloatingText(this.x, this.y - 20, `-${amount}`, '#ef4444'));
       }
 
-      fireGrapple(anchors, platforms, enemies) {
+      fireGrapple() {
         const dx = INPUT.mouse.x - this.x;
         const dy = INPUT.mouse.y - this.y;
         const dist = Math.hypot(dx, dy);
         if (dist < 1) return;
-        const dirX = dx / dist;
-        const dirY = dy / dist;
 
-        let bestPoint = null;
-        let bestDist = CONFIG.ROPE_MAX_RANGE;
-        let hitEnemy = null;
+        this.rope.state = 'firing';
+        this.rope.active = false;
+        this.rope.dirX = dx / dist;
+        this.rope.dirY = dy / dist;
+        this.rope.tipX = this.x;
+        this.rope.tipY = this.y;
+        this.rope.traveled = 0;
+        this.rope.targetEnemy = null;
+      }
 
-        // 1. Check enemies first (grappling an enemy pulls you in for a strike!)
-        for (const e of enemies) {
-          const ex = e.x - this.x;
-          const ey = e.y - this.y;
-          const proj = ex * dirX + ey * dirY;
-          if (proj > 0 && proj < bestDist) {
-            const perp = Math.abs(ex * dirY - ey * dirX);
-            if (perp <= e.r + 14) {
-              bestDist = proj;
-              bestPoint = { x: e.x, y: e.y };
-              hitEnemy = e;
+      updateRope(anchors, enemies) {
+        if (this.rope.state === 'firing') {
+          this.rope.tipX += this.rope.dirX * CONFIG.ROPE_SHOOT_SPEED;
+          this.rope.tipY += this.rope.dirY * CONFIG.ROPE_SHOOT_SPEED;
+          this.rope.traveled += CONFIG.ROPE_SHOOT_SPEED;
+
+          // Check marked anchor points
+          for (const a of anchors) {
+            if (Math.hypot(a.x - this.rope.tipX, a.y - this.rope.tipY) <= 22) {
+              this.rope.state = 'attached';
+              this.rope.active = true;
+              this.rope.x = a.x;
+              this.rope.y = a.y;
+              this.rope.tipX = a.x;
+              this.rope.tipY = a.y;
+              this.rope.len = Math.max(CONFIG.ROPE_MIN_LEN, Math.hypot(a.x - this.x, a.y - this.y));
+              spawnSparks(a.x, a.y, CONFIG.COLORS.anchor, 8);
+              return;
             }
           }
-        }
 
-        // 2. Check grapple anchors (generous snap radius)
-        for (const a of anchors) {
-          const ax = a.x - this.x;
-          const ay = a.y - this.y;
-          const proj = ax * dirX + ay * dirY;
-          if (proj > 0 && proj < bestDist) {
-            const perp = Math.abs(ax * dirY - ay * dirX);
-            if (perp <= 26) {
-              bestDist = proj;
-              bestPoint = { x: a.x, y: a.y };
-              hitEnemy = null;
+          // Check enemies
+          for (const e of enemies) {
+            if (!e.alive) continue;
+            if (Math.hypot(e.x - this.rope.tipX, e.y - this.rope.tipY) <= e.r + 12) {
+              this.rope.state = 'attached';
+              this.rope.active = true;
+              this.rope.targetEnemy = e;
+              this.rope.x = e.x;
+              this.rope.y = e.y;
+              this.rope.tipX = e.x;
+              this.rope.tipY = e.y;
+              this.rope.len = Math.max(CONFIG.ROPE_MIN_LEN, Math.hypot(e.x - this.x, e.y - this.y));
+              spawnSparks(e.x, e.y, CONFIG.COLORS.anchor, 8);
+              return;
             }
           }
-        }
 
-        // 3. Raycast against platforms
-        if (!bestPoint) {
-          const steps = 40;
-          const stepLen = CONFIG.ROPE_MAX_RANGE / steps;
-          for (let i = 1; i <= steps; i++) {
-            const rx = this.x + dirX * i * stepLen;
-            const ry = this.y + dirY * i * stepLen;
-            for (const p of platforms) {
-              if (rx >= p.x && rx <= p.x + p.w && ry >= p.y && ry <= p.y + p.h) {
-                bestPoint = { x: rx, y: ry };
-                break;
-              }
-            }
-            if (bestPoint) break;
+          // Miss: reached max range -> retract
+          if (this.rope.traveled >= CONFIG.ROPE_MAX_RANGE) {
+            this.rope.state = 'retracting';
           }
-        }
-
-        if (bestPoint) {
-          this.rope.active = true;
-          this.rope.x = bestPoint.x;
-          this.rope.y = bestPoint.y;
-          this.rope.len = Math.max(CONFIG.ROPE_MIN_LEN, Math.hypot(bestPoint.x - this.x, bestPoint.y - this.y));
-          this.rope.targetEnemy = hitEnemy;
-          spawnSparks(bestPoint.x, bestPoint.y, CONFIG.COLORS.anchor, 8);
+        } else if (this.rope.state === 'retracting') {
+          const dx = this.x - this.rope.tipX;
+          const dy = this.y - this.rope.tipY;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= CONFIG.ROPE_RETRACT_SPEED) {
+            this.rope.state = 'idle';
+          } else {
+            this.rope.tipX += (dx / dist) * CONFIG.ROPE_RETRACT_SPEED;
+            this.rope.tipY += (dy / dist) * CONFIG.ROPE_RETRACT_SPEED;
+          }
         }
       }
 
       releaseGrapple() {
         this.rope.active = false;
         this.rope.targetEnemy = null;
+        if (this.rope.state === 'firing' || this.rope.state === 'attached') {
+          this.rope.state = 'idle';
+        }
       }
 
       doWhipAttack(enemies) {
@@ -472,11 +485,12 @@
 
         // Grapple input
         if (INPUT.consumePress('MouseLeft')) {
-          this.fireGrapple(level.anchors, level.platforms, enemies);
+          this.fireGrapple();
         }
-        if ((INPUT.consumeRelease('MouseLeft') || !INPUT.mouse.down) && this.rope.active) {
+        if ((INPUT.consumeRelease('MouseLeft') || !INPUT.mouse.down) && (this.rope.active || this.rope.state === 'firing')) {
           this.releaseGrapple();
         }
+        this.updateRope(level.anchors, enemies);
 
         // Whip attack input (Right Click or E / Shift)
         if (INPUT.consumePress('MouseRight') || INPUT.consumePress('KeyE') || INPUT.consumePress('ShiftLeft')) {
@@ -863,18 +877,20 @@
 
     function renderEntities() {
       // Rope
-      if (player.rope.active) {
-        const fast = player.getSpeed() >= CONFIG.ATTACK_MIN_SPEED;
-        ctx.strokeStyle = fast ? CONFIG.COLORS.ropeHot : CONFIG.COLORS.rope;
+      if (player.rope.state !== 'idle') {
+        const endX = player.rope.active ? player.rope.x : player.rope.tipX;
+        const endY = player.rope.active ? player.rope.y : player.rope.tipY;
+        const fast = player.rope.active && player.getSpeed() >= CONFIG.ATTACK_MIN_SPEED;
+        ctx.strokeStyle = player.rope.state === 'retracting' ? '#94a3b8' : (fast ? CONFIG.COLORS.ropeHot : CONFIG.COLORS.rope);
         ctx.lineWidth = fast ? 3 : 2;
         ctx.beginPath();
         ctx.moveTo(player.x, player.y);
-        ctx.lineTo(player.rope.x, player.rope.y);
+        ctx.lineTo(endX, endY);
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(player.rope.x, player.rope.y, 4, 0, Math.PI * 2);
-        ctx.fillStyle = CONFIG.COLORS.ropeHot;
+        ctx.arc(endX, endY, 4, 0, Math.PI * 2);
+        ctx.fillStyle = player.rope.active ? CONFIG.COLORS.ropeHot : CONFIG.COLORS.anchor;
         ctx.fill();
       }
 
