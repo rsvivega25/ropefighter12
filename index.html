@@ -94,6 +94,7 @@
       keys: Object.create(null),
       mouse: { x: CONFIG.WIDTH / 2, y: CONFIG.HEIGHT / 2, down: false, rightDown: false },
       justPressed: Object.create(null),
+      justReleased: Object.create(null),
 
       init() {
         window.addEventListener('keydown', (e) => {
@@ -107,10 +108,12 @@
 
         window.addEventListener('keyup', (e) => {
           this.keys[e.code] = false;
+          this.justReleased[e.code] = true;
         });
 
         const updateMousePos = (e) => {
           const rect = canvas.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return;
           this.mouse.x = ((e.clientX - rect.left) / rect.width) * CONFIG.WIDTH;
           this.mouse.y = ((e.clientY - rect.top) / rect.height) * CONFIG.HEIGHT;
         };
@@ -127,8 +130,15 @@
           }
         });
         window.addEventListener('mouseup', (e) => {
-          if (e.button === 0) this.mouse.down = false;
-          if (e.button === 2) this.mouse.rightDown = false;
+          updateMousePos(e);
+          if (e.button === 0) {
+            this.mouse.down = false;
+            this.justReleased['MouseLeft'] = true;
+          }
+          if (e.button === 2) {
+            this.mouse.rightDown = false;
+            this.justReleased['MouseRight'] = true;
+          }
         });
         canvas.addEventListener('contextmenu', (e) => e.preventDefault());
       },
@@ -145,8 +155,17 @@
         return false;
       },
 
+      consumeRelease(code) {
+        if (this.justReleased[code]) {
+          this.justReleased[code] = false;
+          return true;
+        }
+        return false;
+      },
+
       clearFrame() {
         for (const k in this.justPressed) this.justPressed[k] = false;
+        for (const k in this.justReleased) this.justReleased[k] = false;
       }
     };
 
@@ -453,7 +472,7 @@
         if (INPUT.consumePress('MouseLeft')) {
           this.fireGrapple(level.anchors, level.platforms, enemies);
         }
-        if (!INPUT.mouse.down && this.rope.active) {
+        if ((INPUT.consumeRelease('MouseLeft') || !INPUT.mouse.down) && this.rope.active) {
           this.releaseGrapple();
         }
 
@@ -680,7 +699,7 @@
     // =========================================================================
     // 5. GAME STATE & HELPERS
     // =========================================================================
-    let gameState = 'title'; // 'title' | 'playing' | 'victory' | 'gameover'
+    let gameState = 'Title'; // 'Title' | 'Playing' | 'LevelComplete' | 'Win' | 'Lose'
     let currentLevelIdx = 0;
     let player = null;
     let enemies = [];
@@ -712,7 +731,7 @@
     function startGame() {
       player = null;
       loadLevel(0);
-      gameState = 'playing';
+      gameState = 'Playing';
     }
 
     // =========================================================================
@@ -873,7 +892,7 @@
     // 7. UI
     // =========================================================================
     function renderUI() {
-      if (gameState === 'playing') {
+      if (gameState === 'Playing') {
         // Top-left HUD
         ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
         ctx.fillRect(14, 14, 210, 52);
@@ -915,33 +934,52 @@
         ctx.fillStyle = '#f8fafc';
         ctx.font = 'bold 46px sans-serif';
         const title =
-          gameState === 'title' ? 'ROPE FIGHTER' :
-          gameState === 'victory' ? 'VICTORY!' : 'GAME OVER';
+          gameState === 'Title' ? 'ROPE FIGHTER' :
+          gameState === 'LevelComplete' ? 'LEVEL COMPLETE' :
+          gameState === 'Win' ? 'VICTORY!' : 'GAME OVER';
         ctx.fillText(title, CONFIG.WIDTH / 2, 200);
 
         ctx.fillStyle = '#94a3b8';
         ctx.font = '16px sans-serif';
         const sub =
-          gameState === 'title'
+          gameState === 'Title'
             ? 'Grapple anchors & enemies to build momentum, then smash or whip them!'
-            : gameState === 'victory'
+            : gameState === 'LevelComplete'
+            ? `Next: ${LEVELS[currentLevelIdx + 1].name}`
+            : gameState === 'Win'
             ? 'You cleared every arena with style.'
             : 'The pit claimed another fighter.';
         ctx.fillText(sub, CONFIG.WIDTH / 2, 245);
 
         ctx.fillStyle = '#38bdf8';
         ctx.font = 'bold 18px sans-serif';
-        ctx.fillText('Click or Press SPACE to Start', CONFIG.WIDTH / 2, 315);
+        const promptText =
+          gameState === 'LevelComplete'
+            ? 'Click or Press SPACE for Next Level'
+            : 'Click or Press SPACE to Start';
+        ctx.fillText(promptText, CONFIG.WIDTH / 2, 315);
       }
     }
 
     // =========================================================================
     // MAIN LOOP
     // =========================================================================
-    function update() {
-      if (gameState !== 'playing') {
+    let lastTime = performance.now();
+
+    function update(dt) {
+      if (INPUT.consumePress('KeyR') && gameState !== 'Title') {
+        startGame();
+        return;
+      }
+
+      if (gameState !== 'Playing') {
         if (INPUT.consumePress('Space') || INPUT.consumePress('MouseLeft')) {
-          startGame();
+          if (gameState === 'LevelComplete') {
+            loadLevel(currentLevelIdx + 1);
+            gameState = 'Playing';
+          } else {
+            startGame();
+          }
         }
         return;
       }
@@ -967,16 +1005,16 @@
       for (const ft of floatingTexts) ft.update();
       floatingTexts = floatingTexts.filter((f) => f.life > 0);
 
-      if (screenShake > 0) screenShake *= 0.85;
+      if (screenShake > 0) screenShake *= Math.pow(0.85, dt);
       if (screenShake < 0.3) screenShake = 0;
 
       if (player.hp <= 0) {
-        gameState = 'gameover';
+        gameState = 'Lose';
       } else if (enemies.every((e) => !e.alive)) {
         if (currentLevelIdx + 1 < LEVELS.length) {
-          loadLevel(currentLevelIdx + 1);
+          gameState = 'LevelComplete';
         } else {
-          gameState = 'victory';
+          gameState = 'Win';
         }
       }
     }
@@ -988,7 +1026,7 @@
       }
 
       renderBackground();
-      if (gameState === 'playing') {
+      if (gameState === 'Playing' || gameState === 'LevelComplete') {
         renderLevel(LEVELS[currentLevelIdx]);
         renderEntities();
       }
@@ -996,8 +1034,10 @@
       ctx.restore();
     }
 
-    function loop() {
-      update();
+    function loop(now) {
+      const dt = Math.min((now - lastTime) / (1000 / 60), 2.5);
+      lastTime = now;
+      update(dt);
       render();
       INPUT.clearFrame();
       requestAnimationFrame(loop);
