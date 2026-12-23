@@ -326,7 +326,7 @@
         if (this.hitFlash > 0) this.hitFlash--;
         if (this.hasWeakPoint) {
           this.weakPointTimer = (this.weakPointTimer + 1) % 180;
-          this.weakPointOpen = this.weakPointTimer < 90;
+          this.weakPointOpen = this.weakPointTimer < 120;
         }
 
         if (this.type === 'ground') {
