@@ -242,7 +242,7 @@
     }
 
     class Enemy {
-      constructor(x, y, type = 'ground') {
+      constructor(x, y, type = 'ground', hasWeakPoint = false) {
         this.x = x;
         this.y = y;
         this.vx = type === 'ground' ? 1.4 : 0;
@@ -255,9 +255,17 @@
         this.shootTimer = 70 + Math.floor(Math.random() * 60);
         this.alive = true;
         this.patrolOrigin = x;
+        this.hasWeakPoint = hasWeakPoint;
+        this.weakPointTimer = Math.floor(Math.random() * 90);
+        this.weakPointOpen = true;
       }
 
       takeDamage(amount, kx, ky, isSwinging = false) {
+        if (this.hasWeakPoint && !this.weakPointOpen) {
+          floatingTexts.push(new FloatingText(this.x, this.y - 18, 'ARMORED!', '#94a3b8'));
+          spawnSparks(this.x, this.y, '#94a3b8', 5);
+          return;
+        }
         this.hp -= amount;
         this.vx += kx;
         this.vy += ky;
@@ -278,6 +286,10 @@
 
       update(player, platforms, projectiles) {
         if (this.hitFlash > 0) this.hitFlash--;
+        if (this.hasWeakPoint) {
+          this.weakPointTimer = (this.weakPointTimer + 1) % 180;
+          this.weakPointOpen = this.weakPointTimer < 90;
+        }
 
         if (this.type === 'ground') {
           this.vy += CONFIG.GRAVITY;
@@ -730,7 +742,7 @@
         ],
         anchors: [
           { x: 240, y: 110 },
-          { x: 480, y: 90 },
+          { x: 480, y: 90, baseX: 480, baseY: 90, moveRange: 140, speed: 0.025, t: 0 },
           { x: 720, y: 110 }
         ],
         movingSaws: [
@@ -740,8 +752,8 @@
           { cx: 480, cy: 140, len: 135, maxAngle: 0.95, speed: 0.032, phase: 0, r: 16, x: 480, y: 275 }
         ],
         enemies: [
-          { x: 110, y: 230, type: 'ground' },
-          { x: 850, y: 230, type: 'ground' }
+          { x: 110, y: 230, type: 'ground', hasWeakPoint: true },
+          { x: 850, y: 230, type: 'ground', hasWeakPoint: true }
         ]
       }
     ];
@@ -787,7 +799,7 @@
       const prevHp = player ? Math.min(CONFIG.PLAYER_MAX_HP, player.hp + 1) : CONFIG.PLAYER_MAX_HP;
       player = new Player(lvl.spawn.x, lvl.spawn.y);
       player.hp = prevHp;
-      enemies = lvl.enemies.map((e) => new Enemy(e.x, e.y, e.type));
+      enemies = lvl.enemies.map((e) => new Enemy(e.x, e.y, e.type, !!e.hasWeakPoint));
       projectiles = [];
       particles = [];
       floatingTexts = [];
@@ -1091,6 +1103,17 @@
         }
         ctx.restore();
 
+        // Weak point indicator
+        if (e.hasWeakPoint) {
+          ctx.beginPath();
+          ctx.arc(e.x, e.y - e.r - 2, 5, 0, Math.PI * 2);
+          ctx.fillStyle = e.weakPointOpen ? '#fbbf24' : '#475569';
+          ctx.fill();
+          ctx.strokeStyle = e.weakPointOpen ? '#fef08a' : '#94a3b8';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+
         // HP bar
         const bw = 28;
         ctx.fillStyle = 'rgba(0,0,0,0.5)';
@@ -1283,6 +1306,19 @@
 
       const level = LEVELS[currentLevelIdx];
       levelTimer = Math.max(0, levelTimer - dt / 60);
+
+      // Update moving anchors
+      for (const a of level.anchors) {
+        if (a.moveRange) {
+          const prevX = a.x;
+          a.t += a.speed * dt;
+          a.x = a.baseX + Math.sin(a.t) * a.moveRange;
+          if (player.rope.active && Math.hypot(player.rope.x - prevX, player.rope.y - a.y) < 4) {
+            player.rope.x = a.x;
+          }
+        }
+      }
+
       player.update(level, enemies);
 
       // Update moving saws
