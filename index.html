@@ -371,7 +371,7 @@
       takeDamage(amount = 1, kx = 0, ky = -4) {
         if (this.invuln > 0) return;
         this.hp = Math.max(0, this.hp - 1);
-        this.invuln = 45;
+        this.invuln = 60;
         this.vx += kx;
         this.vy += ky;
         screenShake = Math.max(screenShake, 9);
@@ -733,6 +733,12 @@
           { x: 480, y: 90 },
           { x: 720, y: 110 }
         ],
+        movingSaws: [
+          { x1: 250, y1: 315, x2: 710, y2: 315, r: 16, speed: 0.025, t: 0, x: 480, y: 315 }
+        ],
+        spikeBalls: [
+          { cx: 480, cy: 140, len: 135, maxAngle: 0.95, speed: 0.032, phase: 0, r: 16, x: 480, y: 275 }
+        ],
         enemies: [
           { x: 110, y: 230, type: 'ground' },
           { x: 850, y: 230, type: 'ground' }
@@ -859,6 +865,60 @@
             ctx.closePath();
             ctx.fill();
           }
+        }
+      }
+
+      // Moving saws
+      if (level.movingSaws) {
+        const spin = performance.now() * 0.012;
+        for (const s of level.movingSaws) {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(s.x1, s.y1);
+          ctx.lineTo(s.x2, s.y2);
+          ctx.stroke();
+
+          ctx.save();
+          ctx.translate(s.x, s.y);
+          ctx.rotate(spin);
+          ctx.fillStyle = '#cbd5e1';
+          for (let i = 0; i < 8; i++) {
+            ctx.rotate(Math.PI / 4);
+            ctx.fillRect(-3, -s.r - 3, 6, 6);
+          }
+          ctx.beginPath();
+          ctx.arc(0, 0, s.r - 2, 0, Math.PI * 2);
+          ctx.fillStyle = '#64748b';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, 0, 5, 0, Math.PI * 2);
+          ctx.fillStyle = '#ef4444';
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Swinging spike balls
+      if (level.spikeBalls) {
+        for (const b of level.spikeBalls) {
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(b.cx, b.cy);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          ctx.fillStyle = '#334155';
+          ctx.beginPath();
+          ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
         }
       }
 
@@ -1224,6 +1284,32 @@
       const level = LEVELS[currentLevelIdx];
       levelTimer = Math.max(0, levelTimer - dt / 60);
       player.update(level, enemies);
+
+      // Update moving saws
+      if (level.movingSaws) {
+        for (const s of level.movingSaws) {
+          s.t += s.speed * dt;
+          const factor = 0.5 + 0.5 * Math.sin(s.t);
+          s.x = s.x1 + (s.x2 - s.x1) * factor;
+          s.y = s.y1 + (s.y2 - s.y1) * factor;
+          if (Math.hypot(player.x - s.x, player.y - s.y) < player.r + s.r) {
+            player.takeDamage(1, player.x < s.x ? -6 : 6, -5);
+          }
+        }
+      }
+
+      // Update swinging spike balls
+      if (level.spikeBalls) {
+        for (const b of level.spikeBalls) {
+          b.phase += b.speed * dt;
+          const angle = Math.sin(b.phase) * b.maxAngle;
+          b.x = b.cx + Math.sin(angle) * b.len;
+          b.y = b.cy + Math.cos(angle) * b.len;
+          if (Math.hypot(player.x - b.x, player.y - b.y) < player.r + b.r) {
+            player.takeDamage(1, player.x < b.x ? -6 : 6, -5);
+          }
+        }
+      }
 
       for (const e of enemies) {
         if (e.alive) e.update(player, level.platforms, projectiles);
