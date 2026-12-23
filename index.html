@@ -71,6 +71,7 @@
       WHIP_COOLDOWN: 26,
       WHIP_RANGE: 115,
       PLAYER_MAX_HP: 3,
+      LEVEL_TIME_LIMIT: 90,
       COLORS: {
         bgTop: '#0f172a',
         bgBottom: '#1e293b',
@@ -256,12 +257,15 @@
         this.patrolOrigin = x;
       }
 
-      takeDamage(amount, kx, ky) {
+      takeDamage(amount, kx, ky, isSwinging = false) {
         this.hp -= amount;
         this.vx += kx;
         this.vy += ky;
         this.hitFlash = 10;
-        score += 10;
+        if (isSwinging) {
+          score += 50;
+          floatingTexts.push(new FloatingText(this.x, this.y - 34, '+50 SWING!', '#38bdf8'));
+        }
         floatingTexts.push(new FloatingText(this.x, this.y - 18, `-${Math.round(amount)}`, '#fbbf24'));
         spawnSparks(this.x, this.y, '#fbbf24', 10);
         if (this.hp <= 0) {
@@ -478,7 +482,7 @@
             if (diff > Math.PI) diff = Math.PI * 2 - diff;
             if (diff <= 0.85) {
               const dmg = 26 + Math.min(20, this.getSpeed() * 1.5);
-              e.takeDamage(dmg, Math.cos(this.whipAngle) * 7, Math.sin(this.whipAngle) * 7 - 2);
+              e.takeDamage(dmg, Math.cos(this.whipAngle) * 7, Math.sin(this.whipAngle) * 7 - 2, this.rope.active);
               hitAny = true;
             }
           }
@@ -658,7 +662,7 @@
               const dmg = 18 + spd * 2.4;
               const nx = dx / (dist || 1);
               const ny = dy / (dist || 1);
-              e.takeDamage(dmg, nx * 8, ny * 8 - 3);
+              e.takeDamage(dmg, nx * 8, ny * 8 - 3, this.rope.active);
               this.vx = -nx * 5;
               this.vy = -ny * 5 - 2;
               this.invuln = Math.max(this.invuln, 14);
@@ -806,7 +810,7 @@
 
     function loadLevel(idx) {
       currentLevelIdx = idx;
-      levelTimer = 0;
+      levelTimer = CONFIG.LEVEL_TIME_LIMIT;
       const lvl = LEVELS[idx];
       const prevHp = player ? Math.min(CONFIG.PLAYER_MAX_HP, player.hp + 1) : CONFIG.PLAYER_MAX_HP;
       player = new Player(lvl.spawn.x, lvl.spawn.y);
@@ -1212,7 +1216,7 @@
       }
 
       const level = LEVELS[currentLevelIdx];
-      levelTimer += dt / 60;
+      levelTimer = Math.max(0, levelTimer - dt / 60);
       player.update(level, enemies);
 
       for (const e of enemies) {
@@ -1236,9 +1240,10 @@
       if (screenShake > 0) screenShake *= Math.pow(0.85, dt);
       if (screenShake < 0.3) screenShake = 0;
 
-      if (player.hp <= 0) {
+      if (player.hp <= 0 || levelTimer <= 0) {
         gameState = 'Lose';
       } else if (enemies.every((e) => !e.alive)) {
+        score += Math.ceil(levelTimer) * 10;
         if (currentLevelIdx + 1 < LEVELS.length) {
           gameState = 'LevelComplete';
         } else {
