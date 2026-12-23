@@ -643,11 +643,12 @@
           }
         }
 
-        // Bottom hazard
+        // Fall into pit -> Lose
         if (this.y + this.r > CONFIG.HEIGHT - 12) {
-          this.takeDamage(25, 0, -11);
-          this.y = CONFIG.HEIGHT - 12 - this.r;
+          this.hp = 0;
           this.releaseGrapple();
+          spawnSparks(this.x, this.y, '#ef4444', 18);
+          screenShake = Math.max(screenShake, 10);
         }
 
         // Momentum collision with enemies!
@@ -1151,6 +1152,20 @@
         ctx.fillStyle = '#94a3b8';
         ctx.fillText(`TARGETS: ${aliveCount}`, CONFIG.WIDTH - 24, 72);
 
+        // Top-center Reset button
+        const btnX = CONFIG.WIDTH / 2 - 46;
+        const btnY = 14;
+        const btnW = 92;
+        const btnH = 26;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(btnX, btnY, btnW, btnH);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+        ctx.strokeRect(btnX, btnY, btnW, btnH);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('RESET [R]', CONFIG.WIDTH / 2, btnY + 17);
+
         // Bottom controls hint
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
@@ -1199,8 +1214,23 @@
 
     function update(dt) {
       if (INPUT.consumePress('KeyR') && gameState !== 'Title') {
-        startGame();
+        loadLevel(currentLevelIdx);
+        gameState = 'Playing';
         return;
+      }
+
+      if (gameState === 'Playing' && INPUT.mouse.down) {
+        const btnX = CONFIG.WIDTH / 2 - 46;
+        if (
+          INPUT.mouse.x >= btnX &&
+          INPUT.mouse.x <= btnX + 92 &&
+          INPUT.mouse.y >= 14 &&
+          INPUT.mouse.y <= 40
+        ) {
+          loadLevel(currentLevelIdx);
+          gameState = 'Playing';
+          return;
+        }
       }
 
       if (gameState !== 'Playing') {
