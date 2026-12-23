@@ -869,33 +869,48 @@
         }
       }
 
-      // Hazard zones
+      // Hazard zones (warning stripes + spikes)
       if (level.hazards) {
         for (const h of level.hazards) {
-          ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+          ctx.fillStyle = '#7f1d1d';
           ctx.fillRect(h.x, h.y, h.w, h.h);
-          ctx.fillStyle = '#fca5a5';
-          ctx.fillRect(h.x, h.y, h.w, 3);
+          ctx.fillStyle = '#ef4444';
+          for (let sx = h.x; sx < h.x + h.w - 6; sx += 14) {
+            ctx.beginPath();
+            ctx.moveTo(sx, h.y + h.h);
+            ctx.lineTo(sx + 7, h.y - 5);
+            ctx.lineTo(sx + 14, h.y + h.h);
+            ctx.closePath();
+            ctx.fill();
+          }
         }
       }
 
-      // Grapple anchors
+      // Grapple anchors (metallic ring + glowing core)
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.006);
       for (const a of level.anchors) {
         ctx.beginPath();
-        ctx.arc(a.x, a.y, 13 + pulse * 4, 0, Math.PI * 2);
+        ctx.arc(a.x, a.y, 14 + pulse * 4, 0, Math.PI * 2);
         ctx.fillStyle = CONFIG.COLORS.anchorGlow;
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(a.x, a.y, 6, 0, Math.PI * 2);
-        ctx.fillStyle = CONFIG.COLORS.anchor;
+        ctx.arc(a.x, a.y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = CONFIG.COLORS.anchor;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#e0f2fe';
         ctx.fill();
       }
     }
 
     function renderEntities() {
-      // Rope
+      // Rope + grappling hook tip
       if (player.rope.state !== 'idle') {
         const endX = player.rope.active ? player.rope.x : player.rope.tipX;
         const endY = player.rope.active ? player.rope.y : player.rope.tipY;
@@ -907,10 +922,19 @@
         ctx.lineTo(endX, endY);
         ctx.stroke();
 
+        // Hook claw at tip
+        const ang = Math.atan2(endY - player.y, endX - player.x);
+        ctx.save();
+        ctx.translate(endX, endY);
+        ctx.rotate(ang);
+        ctx.strokeStyle = player.rope.active ? CONFIG.COLORS.ropeHot : CONFIG.COLORS.anchor;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(endX, endY, 4, 0, Math.PI * 2);
-        ctx.fillStyle = player.rope.active ? CONFIG.COLORS.ropeHot : CONFIG.COLORS.anchor;
-        ctx.fill();
+        ctx.moveTo(-5, -5);
+        ctx.lineTo(3, 0);
+        ctx.lineTo(-5, 5);
+        ctx.stroke();
+        ctx.restore();
       }
 
       // Player trail
@@ -934,31 +958,109 @@
         ctx.restore();
       }
 
-      // Player
+      // Player sprite with idle, run, swing, and hit poses
       if (player.invuln % 6 < 4) {
-        ctx.beginPath();
-        ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
-        ctx.fillStyle = CONFIG.COLORS.player;
-        ctx.fill();
-        ctx.lineWidth = 2.5;
+        const now = performance.now();
+        const facing = Math.abs(player.vx) > 0.3 ? Math.sign(player.vx) : (INPUT.mouse.x >= player.x ? 1 : -1);
+        const pose =
+          player.invuln > 30 ? 'hit' :
+          player.rope.active ? 'swing' :
+          (player.grounded && Math.abs(player.vx) > 0.6) ? 'run' : 'idle';
+
+        ctx.save();
+        ctx.translate(player.x, player.y);
+        if (pose === 'swing') {
+          ctx.rotate(Math.max(-0.45, Math.min(0.45, player.vx * 0.04)));
+        } else if (pose === 'hit') {
+          ctx.rotate(-facing * 0.3);
+        }
+
+        // Scarf
         ctx.strokeStyle = player.getSpeed() >= CONFIG.ATTACK_MIN_SPEED ? CONFIG.COLORS.ropeHot : CONFIG.COLORS.playerScarf;
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-facing * 4, -2);
+        ctx.lineTo(-facing * (12 + Math.sin(now * 0.02) * 3), pose === 'swing' ? -8 : 2);
         ctx.stroke();
+
+        // Legs
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 3;
+        const stride = pose === 'run' ? Math.sin(now * 0.025) * 7 : (pose === 'swing' ? -4 : 0);
+        ctx.beginPath();
+        ctx.moveTo(-4, 6);
+        ctx.lineTo(-4 + stride, 14);
+        ctx.moveTo(4, 6);
+        ctx.lineTo(4 - stride, 14);
+        ctx.stroke();
+
+        // Body & head
+        const bob = pose === 'idle' ? Math.sin(now * 0.006) * 1.5 : 0;
+        ctx.fillStyle = pose === 'hit' ? '#fca5a5' : CONFIG.COLORS.player;
+        ctx.beginPath();
+        ctx.arc(0, bob - 2, 10, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Visor / eyes
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(facing > 0 ? 1 : -8, bob - 5, 7, 4);
+
+        // Arm (raised when swinging)
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, bob + 1);
+        if (pose === 'swing') {
+          ctx.lineTo(facing * 6, -12);
+        } else {
+          ctx.lineTo(facing * 9, bob + 4);
+        }
+        ctx.stroke();
+
+        ctx.restore();
       }
 
-      // Enemies
+      // Enemies (code-based sprites)
       for (const e of enemies) {
         if (!e.alive) continue;
-        ctx.beginPath();
-        ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
-        ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : (e.type === 'ground' ? CONFIG.COLORS.enemyGround : CONFIG.COLORS.enemyDrone);
-        ctx.fill();
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        if (e.type === 'ground') {
+          // Ground bot with visor & treads
+          ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : CONFIG.COLORS.enemyGround;
+          ctx.fillRect(-e.r, -e.r + 2, e.r * 2, e.r * 2 - 4);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(-9, -6, 18, 6);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(e.vx >= 0 ? 2 : -6, -4, 4, 3);
+        } else {
+          // Hovering drone with rotor & core
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-18, -12);
+          ctx.lineTo(18, -12);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(0, 0, e.r, 0, Math.PI * 2);
+          ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : CONFIG.COLORS.enemyDrone;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(0, 0, 5, 0, Math.PI * 2);
+          ctx.fillStyle = '#fef08a';
+          ctx.fill();
+        }
+        ctx.restore();
 
         // HP bar
         const bw = 28;
         ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.fillRect(e.x - bw / 2, e.y - e.r - 10, bw, 4);
+        ctx.fillRect(e.x - bw / 2, e.y - e.r - 12, bw, 4);
         ctx.fillStyle = '#22c55e';
-        ctx.fillRect(e.x - bw / 2, e.y - e.r - 10, bw * (e.hp / e.maxHp), 4);
+        ctx.fillRect(e.x - bw / 2, e.y - e.r - 12, bw * (e.hp / e.maxHp), 4);
       }
 
       // Projectiles
